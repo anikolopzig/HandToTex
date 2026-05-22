@@ -6,14 +6,43 @@ const convertBtn = document.getElementById("convert-btn");
 const result = document.getElementById("result");
 const latexOutput = document.getElementById("latex-output");
 const confidence = document.getElementById("confidence");
-const copyBtn = document.getElementById("copy-btn");
+const downloadBtn = document.getElementById("download-btn");
 const status = document.getElementById("status");
+const engineOptions = document.getElementById("engine-options");
+const engineNote = document.getElementById("engine-note");
 
-let selectedFile = null;
+// Data URI (e.g. "data:image/png;base64,....") of the selected image.
+let imageDataUrl = null;
+
+const ENGINES = {
+  claude: {
+    label: "Claude",
+    note: "Claude transcribes handwriting directly to LaTeX.",
+  },
+  google: {
+    label: "Google Vision",
+    note:
+      "Google Vision returns plain OCR text (free tier: 1000 calls/month) — " +
+      "expect to tidy up math by hand.",
+  },
+  mathpix: {
+    label: "Mathpix",
+    note: "Mathpix is a paid OCR service (no free tier).",
+  },
+};
+
+function selectedProvider() {
+  return document.querySelector('input[name="provider"]:checked').value;
+}
 
 function setStatus(message, isError = false) {
   status.textContent = message;
   status.classList.toggle("error", isError);
+}
+
+function updateEngineNote() {
+  const engine = ENGINES[selectedProvider()];
+  engineNote.textContent = engine ? engine.note : "";
 }
 
 function selectFile(file) {
@@ -21,15 +50,22 @@ function selectFile(file) {
     setStatus("Please choose an image file.", true);
     return;
   }
-  selectedFile = file;
-  preview.src = URL.createObjectURL(file);
-  preview.hidden = false;
-  prompt.hidden = true;
-  convertBtn.disabled = false;
-  setStatus("");
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    imageDataUrl = reader.result; // base64 data URI
+    preview.src = imageDataUrl;
+    preview.hidden = false;
+    prompt.hidden = true;
+    convertBtn.disabled = false;
+    setStatus("");
+  };
+  reader.onerror = () => setStatus("Could not read that file.", true);
+  reader.readAsDataURL(file);
 }
 
 fileInput.addEventListener("change", (e) => selectFile(e.target.files[0]));
+engineOptions.addEventListener("change", updateEngineNote);
 
 // Drag-and-drop support.
 ["dragenter", "dragover"].forEach((evt) =>
@@ -49,19 +85,18 @@ dropzone.addEventListener("drop", (e) => {
 });
 
 convertBtn.addEventListener("click", async () => {
-  if (!selectedFile) return;
+  if (!imageDataUrl) return;
 
+  const provider = selectedProvider();
   convertBtn.disabled = true;
-  setStatus("Converting…");
+  setStatus(`Converting with ${ENGINES[provider].label}…`);
   result.hidden = true;
-
-  const formData = new FormData();
-  formData.append("image", selectedFile);
 
   try {
     const res = await fetch("/api/convert", {
       method: "POST",
-      body: formData,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: imageDataUrl, provider }),
     });
     const data = await res.json();
 
@@ -75,7 +110,7 @@ convertBtn.addEventListener("click", async () => {
         ? `Confidence: ${(data.confidence * 100).toFixed(1)}%`
         : "";
     result.hidden = false;
-    setStatus("Done.");
+    setStatus(`Done — converted with ${ENGINES[provider].label}.`);
   } catch (err) {
     setStatus(err.message, true);
   } finally {
@@ -83,9 +118,21 @@ convertBtn.addEventListener("click", async () => {
   }
 });
 
-copyBtn.addEventListener("click", async () => {
-  if (!latexOutput.value) return;
-  await navigator.clipboard.writeText(latexOutput.value);
-  copyBtn.textContent = "Copied!";
-  setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+downloadBtn.addEventListener("click", () => {
+  const content = latexOutput.value;
+  if (!content) {
+    setStatus("Nothing to download yet.", true);
+    return;
+  }
+  const blob = new Blob([content], { type: "application/x-tex" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "handwriting.tex";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 });
+
+updateEngineNote();

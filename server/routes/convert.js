@@ -1,70 +1,51 @@
 import { Router } from "express";
-import multer from "multer";
+
+import { convertWithClaude } from "../providers/claude.js";
+import { convertWithGoogle } from "../providers/google.js";
+import { convertWithMathpix } from "../providers/mathpix.js";
+import { ProviderError } from "../providers/util.js";
 
 const router = Router();
 
-// Keep uploads in memory; we forward the bytes straight to Mathpix.
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
-});
+const PROVIDERS = {
+  claude: convertWithClaude,
+  google: convertWithGoogle,
+  mathpix: convertWithMathpix,
+};
 
-const MATHPIX_ENDPOINT = "https://api.mathpix.com/v3/text";
+// POST /api/convert
+// JSON body: { image: "<base64 or data URI>", provider?: "claude"|"google"|"mathpix" }
+router.post("/", async (req, res) => {
+  const { image, provider = "claude" } = req.body || {};
 
-// POST /api/convert  (multipart/form-data, field name: "image")
-router.post("/", upload.single("image"), async (req, res) => {
-  const appId = process.env.MATHPIX_APP_ID;
-  const appKey = process.env.MATHPIX_APP_KEY;
+  if (!image || typeof image !== "string") {
+    return res
+      .status(400)
+      .json({ error: "Request body must include a base64 'image' string." });
+  }
 
-  if (!appId || !appKey) {
-    return res.status(500).json({
-      error: "Server is missing MATHPIX_APP_ID / MATHPIX_APP_KEY.",
+  const convert = PROVIDERS[provider];
+  if (!convert) {
+    return res.status(400).json({
+      error: `Unknown provider '${provider}'. Use one of: ${Object.keys(
+        PROVIDERS
+      ).join(", ")}.`,
     });
   }
-
-  if (!req.file) {
-    return res.status(400).json({ error: "No image uploaded (field 'image')." });
-  }
-
-  // Mathpix accepts a data URI in the `src` field.
-  const dataUri = `data:${req.file.mimetype};base64,${req.file.buffer.toString(
-    "base64"
-  )}`;
 
   try {
-    const response = await fetch(MATHPIX_ENDPOINT, {
-      method: "POST",
-      headers: {
-        app_id: appId,
-        app_key: appKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        src: dataUri,
-        formats: ["text", "latex_styled"],
-        data_options: {
-          include_latex: true,
-        },
-      }),
-    });
-
-    const data = await response.json();
-
-    if (!response.ok || data.error) {
-      return res.status(response.status || 502).json({
-        error: data.error || "Mathpix request failed.",
-        details: data,
-      });
-    }
-
-    return res.json({
-      latex: data.latex_styled || data.text || "",
-      text: data.text || "",
-      confidence: data.confidence ?? null,
-    });
+    const result = await convert(image);
+    return res.json({ provider, ...result });
   } catch (err) {
-    console.error("Mathpix request error:", err);
-    return res.status(502).json({ error: "Failed to reach Mathpix API." });
+    // Full detail is logged inside each provider. Here we return only a safe,
+    // generic message so credentials and account details are never exposed.
+    const status = err instanceof ProviderError ? err.status : 502;
+    const message =
+      err instanceof ProviderError ? err.message : "Conversion failed.";
+    if (!(err instanceof ProviderError)) {
+      console.error(`[${provider}] unexpected error:`, err);
+    }
+    return res.status(status).json({ error: message });
   }
 });
 

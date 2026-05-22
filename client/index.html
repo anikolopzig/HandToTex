@@ -17,14 +17,38 @@
         <img id="preview" class="preview" alt="Selected image preview" hidden />
       </label>
 
+      <div class="engine">
+        <span class="engine__label">Engine</span>
+        <div class="engine__options" id="engine-options">
+          <label class="engine__opt">
+            <input type="radio" name="provider" value="claude" checked />
+            <span>Claude</span>
+          </label>
+          <label class="engine__opt">
+            <input type="radio" name="provider" value="google" />
+            <span>Google Vision</span>
+          </label>
+          <label class="engine__opt">
+            <input type="radio" name="provider" value="mathpix" />
+            <span>Mathpix</span>
+          </label>
+        </div>
+      </div>
+      <p class="engine__note" id="engine-note"></p>
+
       <button id="convert-btn" class="convert-btn" disabled>Convert to LaTeX</button>
 
       <section class="result" id="result" hidden>
         <div class="result__header">
           <h2>Result</h2>
-          <button id="copy-btn" class="copy-btn">Copy</button>
+          <button id="download-btn" class="download-btn">Download .tex</button>
         </div>
-        <textarea id="latex-output" class="latex-output" readonly></textarea>
+        <textarea
+          id="latex-output"
+          class="latex-output"
+          spellcheck="false"
+          placeholder="Your LaTeX will appear here — you can edit it before downloading."
+        ></textarea>
         <p class="confidence" id="confidence"></p>
       </section>
 
